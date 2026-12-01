@@ -32,7 +32,7 @@
      두 손가락 확대를 하지 않아서 (2026-12-01 폴드 7 확인), 접었을 때와 펼쳤을 때 같은 방식으로 동작하게 했다. */
   .slide { flex: 0 0 100%; height: 100%; overflow: auto; scroll-snap-align: start; scroll-snap-stop: always;
            -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain; touch-action: pan-x pan-y; }
-  .slide img { display: block; width: 100%; max-width: none; height: auto; min-height: 60vh; background: #fff; }
+  .slide img { display: block; width: 100%; max-width: none; height: auto; min-height: 60vh; background: #fff; margin: 0 auto; }
   .slide img.loaded { min-height: 0; }
   .slide .msg { padding: 40px 20px; text-align: center; color: #666; }
   .slide footer { padding: 16px 16px 40px; font-size: 13px; color: #888; text-align: center; line-height: 1.6; }
@@ -58,8 +58,10 @@
   <div class="tabs"><button class="on" data-i="0">말씀</button><button data-i="1">해설</button></div>
 </header>
 <main id="deck">
-  <section class="slide"><img id="a" alt="말씀"><footer class="src"></footer></section>
-  <section class="slide"><img id="b" alt="해설"><footer class="src"></footer></section>
+  <!-- data-fit: 본문 글씨가 약 17px 로 보이는 이미지 폭(px). 말씀 1800px 이미지는 글씨 45px, 해설 1400px 이미지는 54px
+       (qt_card.py LEFT_WIDTH·RIGHT_WIDTH). 화면이 이보다 좁으면(접은 폴드) 화면 너비에 맞춘다 -->
+  <section class="slide" data-fit="680"><img id="a" alt="말씀"><footer class="src"></footer></section>
+  <section class="slide" data-fit="440"><img id="b" alt="해설"><footer class="src"></footer></section>
 </main>
 <div id="zoom"><button id="zin" aria-label="크게">＋</button><button id="zout" aria-label="작게">－</button></div>
 <div id="hint">← 왼쪽으로 넘기면 해설 · 두 손가락 또는 ＋로 확대</div>
@@ -113,14 +115,18 @@
   }, { passive: true });
   setTimeout(function () { hint.classList.add("off"); }, 5000);
 
-  // ---- 확대·축소 (두 손가락, 두 번 톡, ＋/－ 버튼). 쪽마다 따로, 1~4배
-  var MIN = 1, MAX = 4, slides = document.querySelectorAll(".slide"), zooms = [];
+  // ---- 확대·축소 (두 손가락, 두 번 톡, ＋/－ 버튼). 쪽마다 따로.
+  // 배율 = 이미지 폭 / 화면 폭. 기본은 글씨가 약 17px 로 보이는 폭(data-fit, 화면보다 넓으면 화면 폭)이라
+  // 폴드를 펼친 넓은 화면에서도 글씨가 지나치게 커지지 않는다. 기본의 0.5배까지 줄이고 4배까지 키운다.
+  var slides = document.querySelectorAll(".slide"), zooms = [], resets = [];
   slides.forEach(function (slide, i) {
-    var scale = 1, pinch = null, lastTap = 0, moved = false;
+    var scale = 1, pinch = null, lastTap = 0, moved = false, touched = false;
+    function base() { return Math.min(1, (+slide.dataset.fit || 9999) / Math.max(slide.clientWidth, 1)); }
     function set(s, cx, cy) {  // (cx, cy) 화면 좌표를 기준점으로 고정한 채 배율을 바꾼다
       var img = slide.querySelector("img");
       if (!img) return;
-      s = Math.min(MAX, Math.max(MIN, s));
+      var b = base();
+      s = Math.min(b * 4, Math.max(Math.min(b * 0.5, 1), s));
       var r = slide.getBoundingClientRect();
       var px = cx === undefined ? r.width / 2 : cx - r.left, py = cy === undefined ? r.height / 2 : cy - r.top;
       var x = (slide.scrollLeft + px) / scale, y = (slide.scrollTop + py) / scale;
@@ -129,11 +135,13 @@
       slide.scrollLeft = x * s - px;
       slide.scrollTop = y * s - py;
     }
-    zooms[i] = function (factor) { set(scale * factor); };
+    zooms[i] = function (factor) { touched = true; set(scale * factor); };
+    resets[i] = function () { if (!touched) { set(base()); slide.scrollTop = 0; slide.scrollLeft = 0; } };  // 처음, 그리고 폴드를 접고 펼 때 (직접 바꾸기 전까지)
+    resets[i]();
     function dist(t) { return Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY); }
     slide.addEventListener("touchstart", function (e) {
       moved = false;
-      if (e.touches.length === 2) pinch = { d: dist(e.touches), s: scale };
+      if (e.touches.length === 2) { pinch = { d: dist(e.touches), s: scale }; touched = true; }
     }, { passive: true });
     slide.addEventListener("touchmove", function (e) {
       moved = true;
@@ -147,9 +155,10 @@
       if (e.touches.length < 2) pinch = null;
       if (e.touches.length || e.changedTouches.length !== 1 || moved) return;
       var now = Date.now(), t = e.changedTouches[0];
-      if (now - lastTap < 300) {  // 두 번 톡: 1배 ↔ 2.5배
+      if (now - lastTap < 300) {  // 두 번 톡: 기본 ↔ 기본의 2.5배
         e.preventDefault();
-        set(scale > 1.05 ? 1 : 2.5, t.clientX, t.clientY);
+        touched = true;
+        set(scale > base() * 1.05 ? base() : base() * 2.5, t.clientX, t.clientY);
         lastTap = 0;
       } else {
         lastTap = now;
@@ -158,9 +167,11 @@
     slide.addEventListener("wheel", function (e) {  // PC: Ctrl + 휠
       if (!e.ctrlKey) return;
       e.preventDefault();
+      touched = true;
       set(scale * (e.deltaY < 0 ? 1.15 : 1 / 1.15), e.clientX, e.clientY);
     }, { passive: false });
   });
+  window.addEventListener("resize", function () { resets.forEach(function (r) { r(); }); });
   var wide = window.matchMedia("(min-width: 960px)");  // 두 쪽을 나란히 볼 때는 버튼이 두 쪽 모두 바꾼다
   function zoomBy(f) { if (wide.matches) zooms.forEach(function (z) { z(f); }); else zooms[current()](f); }
   document.getElementById("zin").addEventListener("click", function () { zoomBy(1.25); });
