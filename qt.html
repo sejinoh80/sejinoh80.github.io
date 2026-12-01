@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<!--
+  복있는 사람 큐티 넘겨 보기 (seomoon-media-agent qt_card.py 카드의 버튼 → [qt] viewer_url).
+    qt.html?d=2026-12-01&c=A&a=<말씀 쪽 이미지>&b=<해설 쪽 이미지>
+  a·b 는 카카오 메시지 이미지 업로드 주소 (https://*.kakaocdn.net 만 받는다. 다른 주소는 열지 않는다).
+  첫 화면은 말씀(왼쪽 쪽), 왼쪽으로 넘기면 해설(오른쪽 쪽). 위 탭을 눌러도 바뀐다. 두 손가락으로 확대한다.
+  화면이 넓으면(펼친 폴드·PC, 가로 960px 이상) 두 쪽을 나란히 보여 준다.
+  원본: seomoon-media-agent/pages/qt.html — GitHub Pages 저장소에 그대로 복사한다.
+-->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>복있는 사람</title>
+<style>
+  :root { --blue: #008abb; --bar: 52px; }
+  html, body { margin: 0; height: 100%; background: #eef2f5; color: #222;
+               font-family: -apple-system, "Noto Sans KR", "Apple SD Gothic Neo", sans-serif; }
+  header { position: fixed; top: 0; left: 0; right: 0; height: var(--bar); z-index: 2; background: #fff;
+           display: flex; align-items: stretch; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+  header .day { display: flex; align-items: center; padding: 0 14px; font-weight: 700; color: var(--blue);
+                font-size: 16px; white-space: nowrap; }
+  header .tabs { display: flex; flex: 1; }
+  header button { flex: 1; border: 0; background: none; font: inherit; font-size: 17px; font-weight: 700; color: #888;
+                  border-bottom: 3px solid transparent; padding: 0; cursor: pointer; }
+  header button.on { color: var(--blue); border-bottom-color: var(--blue); }
+  #deck { position: fixed; top: var(--bar); bottom: 0; left: 0; right: 0; display: flex; overflow-x: auto;
+          overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
+  #deck::-webkit-scrollbar { display: none; }
+  .slide { flex: 0 0 100%; height: 100%; overflow-y: auto; scroll-snap-align: start; scroll-snap-stop: always;
+           -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain; }
+  .slide img { display: block; width: 100%; height: auto; min-height: 60vh; background: #fff; }
+  .slide img.loaded { min-height: 0; }
+  .slide .msg { padding: 40px 20px; text-align: center; color: #666; }
+  .slide footer { padding: 16px 16px 40px; font-size: 13px; color: #888; text-align: center; line-height: 1.6; }
+  .slide footer a { color: var(--blue); }
+  #hint { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 3; background: rgba(0,0,0,.72);
+          color: #fff; padding: 10px 18px; border-radius: 22px; font-size: 15px; white-space: nowrap;
+          transition: opacity .6s; pointer-events: none; }
+  #hint.off { opacity: 0; }
+  @media (min-width: 960px) {
+    header .tabs { visibility: hidden; }
+    #deck { scroll-snap-type: none; }
+    .slide { flex-basis: 50%; }
+    #hint { display: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="day" id="day">복있는 사람</div>
+  <div class="tabs"><button class="on" data-i="0">말씀</button><button data-i="1">해설</button></div>
+</header>
+<main id="deck">
+  <section class="slide"><img id="a" alt="말씀"><footer class="src"></footer></section>
+  <section class="slide"><img id="b" alt="해설"><footer class="src"></footer></section>
+</main>
+<div id="hint">← 왼쪽으로 넘기면 해설 · 두 손가락으로 확대</div>
+<script>
+(function () {
+  var q = new URLSearchParams(location.search);
+  var days = "일월화수목금토";
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(q.get("d") || "");
+  if (m) {
+    var dt = new Date(+m[1], +m[2] - 1, +m[3]);
+    document.getElementById("day").textContent = (+m[2]) + "월 " + (+m[3]) + "일 (" + days[dt.getDay()] + ")";
+  }
+  var cate = /^[A-D]$/.test(q.get("c") || "") ? q.get("c") : "A";
+  var source = "https://www.qtland.com/quiet/quiet.php?cate=" + cate;
+  document.querySelectorAll(".src").forEach(function (f) {
+    f.innerHTML = '출처: 복있는 사람 (총회교육원 생명의양식)<br><a href="' + source + '">qtland.com 원문 보기</a>';
+  });
+
+  function safe(u) {  // 카카오 이미지 서버 주소만 (다른 곳의 이미지는 열지 않는다)
+    try {
+      var x = new URL(u);
+      return x.protocol === "https:" && /(^|\.)kakaocdn\.net$/.test(x.hostname) ? x.href : "";
+    } catch (e) { return ""; }
+  }
+  ["a", "b"].forEach(function (k) {
+    var img = document.getElementById(k), url = safe(q.get(k) || "");
+    function fail() {
+      var p = document.createElement("p");
+      p.className = "msg";
+      p.innerHTML = '이미지를 불러오지 못했습니다.<br><a href="' + source + '">qtland.com 에서 보기</a>';
+      img.replaceWith(p);
+    }
+    if (!url) { fail(); return; }
+    img.onload = function () { img.classList.add("loaded"); };
+    img.onerror = fail;
+    img.src = url;
+  });
+
+  var deck = document.getElementById("deck"), tabs = document.querySelectorAll("header button");
+  var hint = document.getElementById("hint");
+  function current() { return Math.round(deck.scrollLeft / Math.max(deck.clientWidth, 1)); }
+  tabs.forEach(function (b) {
+    b.addEventListener("click", function () {
+      deck.scrollTo({ left: +b.dataset.i * deck.clientWidth, behavior: "smooth" });
+    });
+  });
+  deck.addEventListener("scroll", function () {
+    var i = current();
+    tabs.forEach(function (b) { b.classList.toggle("on", +b.dataset.i === i); });
+    if (i > 0) hint.classList.add("off");
+  }, { passive: true });
+  setTimeout(function () { hint.classList.add("off"); }, 5000);
+})();
+</script>
+</body>
+</html>
